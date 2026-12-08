@@ -1,12 +1,13 @@
 # sql-practice
 
-My SQL and Pandas practice for analytics interviews, worked on one small, deliberately tricky dataset. It holds a visual SQL course that starts from zero, daily practice scripts, two running practice guides with every solution and pitfall, and the same problems re-solved in Pandas.
+My SQL, Pandas and statistics practice for analytics interviews, worked on one small, deliberately tricky dataset. It holds visual SQL and statistics courses that start from zero, daily practice scripts, two running practice guides with every solution and pitfall, and the same problems re-solved in Pandas.
 
 ## What's in the repo
 
 | Folder / file | What it is |
 | --- | --- |
 | [`SQL from Zero/`](SQL%20from%20Zero/) | A visual course that teaches SQL from the basics, one PDF deck per topic. **Start here if you're new to SQL.** |
+| [`Stats from Zero/`](Stats%20from%20Zero/) | A visual course that teaches statistics for analytics from the basics, one PDF deck per topic, levelled basic → intermediate → advanced |
 | [`SQL/00_setup_joinspractice.sql`](SQL/00_setup_joinspractice.sql) | Creates the JoinsPractice practice database (SQL Server) |
 | [`SQL/Day1…Day4_SQL_Practice.sql`](SQL/) | Daily practice scripts: joins (Day 1), window functions (Days 2–3), CTE decomposition and gaps-and-islands (Day 4) |
 | [`SQL/SQL Practice Guide.md`](SQL/SQL%20Practice%20Guide.md) | Every SQL practice question, session by session, with a worked solution and the common pitfalls |
@@ -15,6 +16,10 @@ My SQL and Pandas practice for analytics interviews, worked on one small, delibe
 ## The SQL from Zero course
 
 Short decks that explain each idea in plain words first, then show it on the practice data, and end with practice questions and an answers slide. Two parts so far: **NULLs** and **CASE Expressions**, with more being added. The [folder's README](SQL%20from%20Zero/README.md) lists every deck and how to work through them.
+
+## The Stats from Zero course
+
+The same approach for statistics, worked on the six salaries in the practice data: mean and median, spread and standard deviation, standard error, confidence intervals and the t-distribution, then p-values and A/B testing. Each deck climbs from basic to intermediate to advanced, and nothing is assumed. The [folder's README](Stats%20from%20Zero/README.md) lists the decks.
 
 ## SQL practice
 
