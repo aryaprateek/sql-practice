@@ -17,7 +17,7 @@ A running record of every practice question, my solution, and the traps to remem
 
 ## Question index
 
-42 questions across five sessions. Mark each one as you revise it.
+59 questions across eight sessions. Mark each one as you revise it.
 
 | # | Question | Pattern | Rows | Status |
 | --- | --- | --- | --- | --- |
@@ -63,6 +63,23 @@ A running record of every practice question, my solution, and the traps to remem
 | T1 | Salary band report with rank in band | Range join + DENSE\_RANK | 6 |  |
 | T2 | Department share of quarterly sales | CROSS JOIN + window SUM | 8 |  |
 | T3 | Longest login streak per employee | Gaps and islands + ROW\_NUMBER | 2 |  |
+| T4 | Department headcount and payroll | LEFT JOIN + COALESCE | 4 |  |
+| T5 | Employee vs department average | Window AVG + RANK | 4 |  |
+| T6 | Departments above the average department total | Two-level aggregation + CROSS JOIN | 1 |  |
+| K1 | Not in Analytics, NULL department included | NULL in WHERE, IS NULL | 4 |  |
+| K2 | Filtering on a SELECT alias | Logical query order | 2 |  |
+| K3 | COUNT variants | COUNT(\*) vs COUNT(col) vs DISTINCT | 1 |  |
+| K4 | Groups with more than one employee | GROUP BY + HAVING, NULL group | 2 |  |
+| K5 | TOP 3 by department | ORDER BY, NULL sorts first | 3 |  |
+| N1 | Dept 20 or salary over 100,000 | OR with UNKNOWN | 3 |  |
+| N2 | NOT IN with a filtered subquery | NOT IN trap, IS NOT NULL fix | 0 / 2 |  |
+| N3 | Headcount and with-manager per department | GROUP BY + COUNT(col), NULL sort | 4 |  |
+| N4 | Each employee's manager | Self-join + COALESCE | 6 |  |
+| N5 | Budget per head | NULLIF, divide by zero | 4 |  |
+| N6 | Manager not 1 | NULL in WHERE | 2 |  |
+| N7 | Managers counted among high earners | COUNT(col) skips NULL | 1 |  |
+| N8 | Departments with no employees | NOT IN + IS NOT NULL | 2 |  |
+| N9 | Manager with 0 for none, sorted | COALESCE + ORDER BY NULL | 6 |  |
 
 ## Session 0 · 22–24 Oct 2026 · 12-question joins drill
 
@@ -957,6 +974,256 @@ m[m["_merge"] == "left_only"]                                    # M4: 2 rows (M
 - OR counting: a row needs only one condition. F2 is Asha (no manager) plus Arjun (55,000); Karan's 60,000 is not `< 60000`.
 - Outer join rows = matched + left-only + right-only (4 + 2 + 2 = 8), never the two tables added together.
 - `duplicated()` flags only the second and later copies; the first copy is kept.
+
+## Session 7 · Day 7 (Tue 3 Nov): Week 1 checkpoint, timed SQL set
+
+Block 2 moved to the Sunday 8 Nov revision; tonight's Pandas take-home is in the Python Practice Guide (Session 7). Database: JoinsPractice (`employees`, `departments`, `sales`, `salary_bands`). 15 minutes each. Before any SQL, write the row meaning and the expected row count, then build one CTE per step.
+
+### Still to do (Sunday 8 Nov revision)
+
+- [ ] **S1. Manager team payroll share** (self-join → GROUP BY → window share). For each manager: `manager_name`, `direct_reports`, `team_payroll` (total salary of their direct reports) and `pct_of_total`, which is team payroll as a % of the payroll of everyone who has a manager, rounded to 2 decimals. Expected 2 rows: Asha 3 · 225000 · 66.18; Meena 2 · 115000 · 33.82.
+- [ ] **S2. First sale that takes a department to 6000** (running total → filter → pick first). Running total of sales per department ordered by `sale_id`. For each department that reaches 6000 or more, return the first sale that gets it there: `dept_name`, `sale_id`, `quarter`, `amount`, `running_total`. Expected 1 row: Analytics, 102, Q1, 3000, 8000. Finance stops at 4000, so it doesn't appear.
+- [ ] **S3. Salary band summary** (range LEFT JOIN → ROW\_NUMBER → aggregate). Every salary band, including empty ones: `band_name`, `headcount`, `top_earner`. Expected 4 rows: A 1 Asha; B 3 Ravi; C 2 Karan; D 0 NULL. Watch that `COUNT(*)` shows 1 for band D.
+
+## Session 9 · Day 9 (Sat 14 Nov): Day 8's timed SQL set
+
+Database: JoinsPractice (`employees`, `departments`, `sales`). 15 minutes each. Before any SQL: write the row meaning, the expected row count and any numbers you can work out by hand. Then check the finished query against that prediction and the exact wording of the question before running it.
+
+### T4. Department headcount and payroll
+
+Every department in `departments` with its headcount and total salary, 0 / 0 for empty departments, highest payroll first. One row = one department. Expected 4 rows: Analytics 2 / 200,000, Finance 2 / 135,000, HR 0 / 0, Marketing 0 / 0. Divya (NULL dept) and Arjun (dept 50) count nowhere.
+
+```sql
+WITH headcounts AS (
+    SELECT dept_id, COUNT(*) AS headcount, SUM(salary) AS total_salary
+    FROM employees
+    GROUP BY dept_id
+)
+SELECT d.dept_name,
+       COALESCE(h.headcount, 0)    AS headcount,
+       COALESCE(h.total_salary, 0) AS total_salary
+FROM departments d
+LEFT JOIN headcounts h ON d.dept_id = h.dept_id
+ORDER BY total_salary DESC, d.dept_name;
+```
+
+**Common pitfalls:** Counting rows in `departments` gives 1 per department, so headcount must come from `employees`. An INNER JOIN drops Marketing and HR (2 rows when 4 were predicted). COALESCE inside the CTE does nothing; the NULLs only appear after the LEFT JOIN. Show `dept_name`, not `dept_id`, sort DESC, and add `dept_name` as a tie-breaker for the two 0 rows.
+
+### T5. Each employee vs their department average
+
+Employees in a department that exists, with the department average (window function, not GROUP BY), salary minus that average, and rank within the department. One row = one employee. Expected 4 rows; averages Analytics 100,000 and Finance 67,500.
+
+```sql
+SELECT e.emp_name, d.dept_name, e.salary,
+       AVG(e.salary) OVER (PARTITION BY e.dept_id) AS dept_avg_salary,
+       e.salary - AVG(e.salary) OVER (PARTITION BY e.dept_id) AS diff_from_avg,
+       RANK() OVER (PARTITION BY e.dept_id ORDER BY e.salary DESC) AS salary_rank
+FROM employees e
+INNER JOIN departments d ON e.dept_id = d.dept_id
+ORDER BY d.dept_name, salary_rank;
+```
+
+| emp\_name | dept\_name | salary | dept\_avg\_salary | diff\_from\_avg | salary\_rank |
+| --- | --- | --- | --- | --- | --- |
+| Asha | Analytics | 120000 | 100000 | 20000 | 1 |
+| Ravi | Analytics | 80000 | 100000 | -20000 | 2 |
+| Meena | Finance | 75000 | 67500 | 7500 | 1 |
+| Karan | Finance | 60000 | 67500 | -7500 | 2 |
+
+**Common pitfalls:** "Salary minus average" means `salary - AVG(...)`; the reverse flips the sign on every row (sense check: the top earner must be positive). Without ORDER BY the order is luck. ROW\_NUMBER gives the same output here only because there are no ties; for a column called rank, use RANK or DENSE\_RANK. ORDER BY can use the alias `salary_rank` because it runs after SELECT; WHERE can't, because it runs before.
+
+### T6. Departments above the average department sales total
+
+Departments whose total sales beat the average of the department totals, counting only departments that have sales. One row = one department. Totals: Analytics 10,000, Finance 4,000, so the average department total is 7,000. Expected 1 row: Analytics, 10,000, 7,000.
+
+```sql
+WITH total_sale AS (            -- level 1: one row per department
+    SELECT dept_id, SUM(amount) AS total_sales
+    FROM sales
+    GROUP BY dept_id
+),
+avg_sales AS (                  -- level 2: one row for the whole table
+    SELECT AVG(total_sales) AS avg_dept_sales
+    FROM total_sale
+)
+SELECT d.dept_name, ts.total_sales, a.avg_dept_sales
+FROM total_sale ts
+JOIN departments d ON d.dept_id = ts.dept_id
+CROSS JOIN avg_sales a
+WHERE ts.total_sales > a.avg_dept_sales;
+```
+
+**Common pitfalls:** Three different averages hide in `sales`: all rows (3,500), rows within each department (3,333.33 / 4,000) and department totals (7,000). The question wants the last one, so it needs two levels of aggregation, one CTE each. `GROUP BY dept_id` in the second CTE averages each department with only itself, so nothing passes (0 rows). With no GROUP BY you get one row for the whole table; CROSS JOIN attaches it to every department. Starting from `departments` with a LEFT JOIN would add Marketing and HR as 0 and pull the average down to 3,500. Shorter alternative: `AVG(total_sales) OVER ()`.
+
+**Session 9 takeaway:** the logic was mostly right in all three; the misses came from not matching the question's wording. Re-read every output column against the question before running.
+
+## Session 10 · Thu 3 Dec 2026 · Basic SQL knowledge check
+
+Tag: **Basic SQL knowledge check**. Five placement questions to see where the basics stand before relearning from the ground up. Database: JoinsPractice (`employees`), with the data in the JoinsPractice DB Reference sheet. Predict from the data first, then run.
+
+### K1. Employees not in Analytics, NULL department included (4 rows)
+
+Started from `WHERE dept_id <> 10`, then fixed it so Divya (NULL department) is kept.
+
+```sql
+SELECT emp_name
+FROM employees
+WHERE (dept_id NOT IN (10) OR dept_id IS NULL);
+-- Meena, Karan, Divya, Arjun
+```
+
+**Common pitfalls:** First guess for `<> 10` was 4 rows including Divya; it returns 3, because `NULL <> 10` is UNKNOWN and WHERE keeps only TRUE. Switching to `NOT IN (10)` alone doesn't help: it expands to `<> 10`. Only `IS NULL` and `IS NOT NULL` give a straight TRUE or FALSE for NULL. UNKNOWN OR TRUE = TRUE, so the OR brings Divya back; UNKNOWN AND TRUE stays UNKNOWN.
+
+### K2. Filtering on a SELECT alias (2 rows: Asha, Ravi)
+
+```sql
+-- Fails: Msg 207, Invalid column name 'annual_salary'
+SELECT emp_name, salary * 12 AS annual_salary
+FROM employees
+WHERE annual_salary > 900000;
+
+-- Fix: repeat the expression
+SELECT emp_name, salary * 12 AS annual_salary
+FROM employees
+WHERE salary * 12 > 900000;
+```
+
+**Notes:** Logical order is FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY. The alias doesn't exist yet when WHERE runs, but ORDER BY can use it. Meena is exactly 900,000, so `>` drops her. Repeat a short expression; put a long one or a window function in a CTE and filter outside. **Common pitfall:** answered "2 rows" without naming them.
+
+### K3. COUNT variants (1 row: 6, 5, 5, 3)
+
+```sql
+SELECT COUNT(*)                AS a,
+       COUNT(dept_id)          AS b,
+       COUNT(manager_id)       AS c,
+       COUNT(DISTINCT dept_id) AS d
+FROM employees;
+```
+
+**Notes:** COUNT(\*) counts rows. COUNT(col) skips NULLs (Divya's dept\_id, Asha's manager\_id). COUNT(DISTINCT dept\_id) is 3: 10, 20 and 50, since Arjun's orphan 50 still counts. **Common pitfalls:** called the results "rows", but an aggregate with no GROUP BY returns one row. Wrote `COUNT DISTINCT(dept_id)`; the syntax is `COUNT(DISTINCT dept_id)`.
+
+### K4. GROUP BY and HAVING (4 groups → 2 rows)
+
+```sql
+SELECT dept_id, COUNT(*) AS cnt, AVG(salary) AS avg_salary
+FROM employees
+GROUP BY dept_id
+HAVING COUNT(*) > 1;
+```
+
+| dept\_id | cnt | avg\_salary |
+| --- | --- | --- |
+| 10 | 2 | 100000 |
+| 20 | 2 | 67500 |
+
+**Notes:** Groups before HAVING: 10 (2), 20 (2), NULL (1), 50 (1). The number of groups comes from the GROUP BY column, not from `COUNT(*)`. GROUP BY puts all NULLs in one group, so Divya isn't dropped here. WHERE filters rows before grouping; HAVING filters groups after. SSMS shows AVG on DECIMAL as 100000.000000. **Common pitfalls:** gave `COUNT(*)` as the reason for 4 groups; left out the cnt column and which groups HAVING removes.
+
+### K5. TOP with ORDER BY and NULLs (Divya, Asha, Ravi)
+
+```sql
+SELECT TOP 3 emp_name, dept_id
+FROM employees
+ORDER BY dept_id;
+```
+
+**Notes:** SQL Server sorts NULL first in ascending order (PostgreSQL and Oracle put it last), so Divya comes first and Meena isn't in the top 3. Asha and Ravi tie on 10: add a tiebreaker such as `ORDER BY dept_id, emp_id` if their order matters. **Common pitfall:** answered Asha, Ravi, Meena, forgetting where NULL sorts.
+
+**Session 10 takeaway:** NULL behaves differently in each clause: WHERE drops it, COUNT(col) skips it, GROUP BY gives it a group, ORDER BY puts it first. Three of five answers left out a part, the same pattern as Session 9. Reread the question and tick off each part before answering. Next: a NULL-handling lesson (COALESCE, ISNULL), then CASE.
+
+## Session 11 · Mon 7 – Tue 8 Dec 2026 · NULL handling
+
+Tag: **Basic SQL**. Taught from the SQL from Zero — NULLs deck (Part 1 of the series). Database: JoinsPractice (`employees`, `departments`). Rule of the session: NULL means unknown, so any comparison with it is UNKNOWN, and WHERE and ON keep only TRUE.
+
+### N1. OR with an UNKNOWN half (3 rows: Asha, Meena, Karan)
+
+```sql
+SELECT emp_name
+FROM employees
+WHERE dept_id = 20 OR salary > 100000;
+```
+
+**Notes:** Divya: `dept_id = 20` is UNKNOWN, `salary > 100000` is FALSE (70,000), and FALSE OR UNKNOWN = UNKNOWN, so she is dropped. With `salary > 60000` her second half is TRUE, and UNKNOWN OR TRUE = TRUE keeps her. **Common pitfall:** gave the verdict without working each half; the half-by-half step is what catches the case where the other half rescues the row.
+
+### N2. NOT IN with a filtered subquery (0 rows, then Marketing and HR)
+
+```sql
+-- Returns 0 rows
+SELECT dept_name FROM departments
+WHERE dept_id NOT IN (SELECT dept_id FROM employees WHERE salary > 60000);
+
+-- Fix: 2 rows, Marketing and HR
+SELECT dept_name FROM departments
+WHERE dept_id NOT IN (SELECT dept_id FROM employees
+                      WHERE salary > 60000 AND dept_id IS NOT NULL);
+```
+
+**Notes:** The subquery returns 10, 10, 20 and NULL: Divya passes the salary test and brings her NULL dept\_id with her. `30 <> NULL` is UNKNOWN, and NOT IN joins its comparisons with AND, so every department fails. **Common pitfalls:** listed the subquery as just 10 and 20. A subquery's WHERE filters rows, not values: a NULL is only removed when the condition tests that column. Show every comparison, not just the first two.
+
+### N3. GROUP BY with COUNT(\*) and COUNT(col) (4 rows)
+
+```sql
+SELECT dept_id, COUNT(*) AS cnt, COUNT(manager_id) AS with_mgr
+FROM employees
+GROUP BY dept_id
+ORDER BY dept_id;
+```
+
+| dept\_id | cnt | with\_mgr |
+| --- | --- | --- |
+| NULL | 1 | 1 |
+| 10 | 2 | 1 |
+| 20 | 2 | 2 |
+| 50 | 1 | 1 |
+
+**Notes:** Three NULL rules at once: GROUP BY gives Divya's NULL its own group, ORDER BY puts it first in SQL Server, and `COUNT(manager_id)` skips Asha's NULL while `COUNT(*)` still counts her. Answered fully and correctly.
+
+### N4. COALESCE on a self-join (6 rows)
+
+```sql
+SELECT e.emp_name, COALESCE(m.emp_name, 'No manager') AS manager
+FROM employees e
+LEFT JOIN employees m ON e.manager_id = m.emp_id;
+-- Asha: No manager; Ravi, Meena, Divya: Asha; Karan, Arjun: Meena
+```
+
+**Notes:** Asha's manager\_id is NULL, so `NULL = m.emp_id` is UNKNOWN for every row, nothing matches, and the LEFT JOIN fills the m columns with NULL. A NULL can be stored in the table (Divya's dept\_id) or created by a LEFT JOIN with no match (Asha's m.emp\_name); COALESCE treats both the same. **Common pitfalls:** skipped explaining why m.emp\_name was NULL; output text keeps the literal's case (`No manager`).
+
+### N5. NULLIF to avoid divide by zero (4 rows)
+
+```sql
+SELECT d.dept_name,
+       COUNT(e.emp_id) AS headcount,
+       10000 / NULLIF(COUNT(e.emp_id), 0) AS budget_per_head
+FROM departments d
+LEFT JOIN employees e ON e.dept_id = d.dept_id
+GROUP BY d.dept_name;
+-- Analytics 2 / 5000, Finance 2 / 5000, Marketing 0 / NULL, HR 0 / NULL
+```
+
+**Notes:** Without NULLIF, SQL Server raises Msg 8134 (divide by zero) and the whole query fails, not just the zero rows. `COUNT(*)` would show 1 for Marketing and HR, because the LEFT JOIN still makes one row for each, giving a silent wrong 10,000 per head. Count the key from the right table.
+
+### N6–N9. Self-check (slide 17 of the NULLs deck)
+
+```sql
+-- N6: 2 rows, Karan and Arjun (Asha's NULL <> 1 is UNKNOWN)
+SELECT emp_name FROM employees WHERE manager_id <> 1;
+
+-- N7: 1 row, value 3 (Asha, Ravi, Meena, Divya earn over 60,000; Asha's NULL is skipped)
+SELECT COUNT(manager_id) FROM employees WHERE salary > 60000;
+
+-- N8: 2 rows, Marketing and HR
+SELECT dept_name FROM departments
+WHERE dept_id NOT IN (SELECT dept_id FROM employees WHERE dept_id IS NOT NULL);
+
+-- N9: 6 rows, Asha first with mgr 0
+SELECT emp_name, COALESCE(manager_id, 0) AS mgr
+FROM employees
+ORDER BY manager_id;
+```
+
+**Notes:** All four correct and complete. In N9, Ravi, Meena and Divya tie on 1, and Karan and Arjun on 3, so their order isn't fixed: add a tiebreaker (`ORDER BY manager_id, emp_id`).
+
+**Session 11 takeaway:** the answer-every-part habit improved: the self-check had row count, names and full output each time. Keep working each condition half by half, and list every value a subquery returns, NULLs included. Next: CASE expressions (Part 2 of the series).
 
 ## Case questions · Tue 27 Oct 2026
 
